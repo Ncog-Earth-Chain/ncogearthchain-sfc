@@ -34,9 +34,24 @@ on:
 permissions:
   contents: read
 
+# One in-flight run per ref, so a superseded push does not finish a verification nobody
+# will read.
+#
+# cancel-in-progress excludes workflow_dispatch AND the default branch. A manual run here
+# carries a `node_ref` input that a push run does not (see the cross-repo procedure above),
+# so it is the only run comparing against the intended node branch -- a push must not be
+# allowed to cancel it. And a cancelled default-branch run leaves its commit with no verdict.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # Bounded because GitHub's default is 360 minutes. This repository is PUBLIC, so
+    # standard-runner minutes are free and unlimited -- this bounds a wedged job's wall
+    # clock and queue slot, not a bill. Value from measurement: max 18s over 5 runs.
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: contracts-v2
@@ -52,6 +67,10 @@ jobs:
 
   node-copies:
     runs-on: ubuntu-latest
+    # Bounded because GitHub's default is 360 minutes. This repository is PUBLIC, so
+    # standard-runner minutes are free and unlimited -- this bounds a wedged job's wall
+    # clock and queue slot, not a bill. Value from measurement: max 43s over 5 runs.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The node repository is PRIVATE: on 2026-10-25 (push of 693318c) the checkout below failed with
