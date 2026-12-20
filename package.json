@@ -3,6 +3,7 @@
   "version": "3.0.2-rc2",
   "description": "Special Fee Contract",
   "scripts": {
+    "check:workflow-pins": "node scripts/check-workflow-pins.js",
     "lint:js": "eslint \"test/*.js\"",
     "lint:js-fix": "eslint \"test/*.js\" --fix",
     "lint": "npm run lint:sol",
