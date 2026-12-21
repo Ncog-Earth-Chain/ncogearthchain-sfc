@@ -5,8 +5,10 @@ name: SFC v2 verify
 # committed out/ to be exactly that build, every storage layout to be append-only, and the gate's
 # self-test to still refuse what it must (contracts-v2/verify.js, README.md "Build").
 #
-# Two jobs, both blocking:
+# Three jobs, all blocking:
 #
+#   workflow-pins  every third-party action pinned to a full commit sha (QUAL-15,
+#               scripts/check-workflow-pins.js). A tag is mutable; a sha is not.
 #   verify      `npm ci && npm run verify` in contracts-v2: fresh build == out/, append-only layouts,
 #               the v1-port baseline, the 19-case self-test.
 #   node-copies the same build compared with the node repository's committed copies
@@ -34,9 +36,59 @@ on:
 permissions:
   contents: read
 
+# One in-flight run per ref, so a superseded push does not finish a verification nobody
+# will read -- EXCEPT on the trunk, where the group key is per-SHA and every landed commit
+# keeps its own verdict.
+#
+# The per-sha key is not a refinement of `cancel-in-progress: false`; it fixes something that
+# setting cannot reach. `cancel-in-progress` governs only runs already IN PROGRESS. A run still
+# PENDING in a concurrency group -- waiting for the group to free up -- is cancelled whenever a
+# newer run joins it, whatever that setting says. On a ref-keyed trunk group, a second push
+# while the first is still queueing therefore kills the first commit's verdict silently, and
+# `cancelled` on a trunk run is not a transient. Keying the trunk group by sha puts each commit
+# in a group of its own, so there is nothing for a later push to displace. This is the form
+# proven live in the node repository and carried here deliberately rather than re-derived.
+#
+# What it does NOT change, so nobody reads more into it:
+#   * On a working branch the key is still the ref and cancel-in-progress is still true, so a
+#     superseded run is still cancelled -- that is the saving, and it is kept.
+#   * A manual `workflow_dispatch` on the trunk tip shares that sha's group and, with
+#     cancel-in-progress false there, QUEUES behind a running pipeline instead of cancelling it.
+#     That is why the false branch must stay false for main. A dispatch carries a `node_ref`
+#     input a push run does not (see the cross-repo procedure above), so it must never be the
+#     run that loses.
+#
+# The `|| 'ref'` tail is a literal placeholder, not a fallback with meaning: Actions expressions
+# have no ternary, so `cond && A || B` is the idiom, and a non-trunk ref lands on the constant --
+# making the key `SFC v2 verify-refs/heads/<branch>-ref`, one group per branch exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && github.sha || 'ref' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
 jobs:
+  # QUAL-15: every third-party action in this repository is pinned to a full commit sha.
+  #
+  # scripts/check-workflow-pins.js landed with PR #2 and NOTHING INVOKED IT, which is the same
+  # class of defect the checker exists to catch: a control that is present, correct, and never
+  # executed is indistinguishable in the output from one that passed. A tag like `@v5` is a
+  # MUTABLE reference -- whoever controls the tag controls what runs with this repository's
+  # token -- so the gate has to be blocking, and blocking means a job that fails the run.
+  #
+  # Deliberately first and deliberately cheap: it needs no npm install, no solc and no cross-repo
+  # token, so it reports in well under a minute and does not depend on the two jobs it guards.
+  workflow-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: node scripts/check-workflow-pins.js
+
   verify:
     runs-on: ubuntu-latest
+    # Bounded because GitHub's default is 360 minutes. This repository is PUBLIC, so
+    # standard-runner minutes are free and unlimited -- this bounds a wedged job's wall
+    # clock and queue slot, not a bill. Value from measurement: max 18s over 5 runs.
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: contracts-v2
@@ -52,6 +104,10 @@ jobs:
 
   node-copies:
     runs-on: ubuntu-latest
+    # Bounded because GitHub's default is 360 minutes. This repository is PUBLIC, so
+    # standard-runner minutes are free and unlimited -- this bounds a wedged job's wall
+    # clock and queue slot, not a bill. Value from measurement: max 43s over 5 runs.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The node repository is PRIVATE: on 2026-10-25 (push of 693318c) the checkout below failed with
