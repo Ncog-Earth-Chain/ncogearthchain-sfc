@@ -57,17 +57,27 @@ import {Decimal} from "../common/Decimal.sol";
  *   tailEmissionRate                1%           [0.25%, 1.5%]          -          DECIDE-07/25 (per year of LIVE supply, once the reserve is empty)
  *   maxApy                          15%          [5%, 30%]              -          DECIDE-13 (the cap while stake is small)
  *   lockupBonusMultiplier           1.5x         [1.0x, 2.0x]           -          DECIDE-13 (redistributes within the budget, never above it)
- *   maxActiveValidators             200*         [4*, 200]              1          CP-07/NEC-192 (* PROPOSED, owner OPEN)
+ *   maxActiveValidators             200          [4, 200]               1          CP-07/NEC-192 (CONFIRMED 2026-12-24)
  *
  * CP-07 (NEC-192) appended the last one: the bound on how many validators may be ACTIVE at once. Its
  * CEILING, 200, is `ncogearthchain.MaxSupportedValidators` -- the only value PERF-03 measured (1.68
  * ms/event at N=200, 33.7% of one core at the qualified 1 event/s) -- so raising it is a change to
  * this contract's code, the Timelock's 72 h class, which is the right price for a limit that needs
  * new consensus CPU, finality, memory and event-bandwidth measurement first. The INITIAL VALUE and
- * the FLOOR are PROPOSED and AWAIT THE OWNER (design section 8 items 2 and 3): 200 initially, so that
- * installing the parameter refuses nobody who may register today, and a floor of 4, the genesis set
- * (DECIDE-14), below which a floor would be indistinguishable from none. The owner can change either
- * with one line here; neither is a shape the rest of the mechanism depends on. Note the shape rather
+ * the FLOOR were PROPOSED and awaited the owner (design section 8 items 2 and 3): 200 initially, so
+ * that installing the parameter refuses nobody who may register today, and a floor of 4, the genesis
+ * set (DECIDE-14), below which a floor would be indistinguishable from none. The owner can change
+ * either with one line here; neither is a shape the rest of the mechanism depends on.
+ *
+ * BOTH ARE NOW CONFIRMED, 2026-12-24, UNCHANGED -- owner decision 7 of
+ * `ncogearthchain/docs/qualification/owner-decisions-2026-12-24.md`, which also accepted the third
+ * item (an OFFLINE_BIT validator being unable to reactivate while the set sits at the bound) as
+ * documented behaviour. No value moved, so nothing in this contract changed but the words: the four
+ * mirrors in the node repository were updated the same day, and this file was the last place still
+ * reading PROPOSED. Proven rather than asserted: `node contracts-v2/verify.js` byte-compares a fresh
+ * build against the committed `out/`, and it passes unchanged -- the build carries no metadata hash
+ * (build-lib.js), so a comment-only edit cannot move a byte, and no artefact pin in either repository
+ * moves with it. Note the shape rather
  * than discover it: with the ceiling at the initial value, the rate limit governs the way DOWN and
  * back, and the SFC refuses admission -- never evicts -- when the bound is below the active set.
  *
@@ -198,13 +208,16 @@ contract ConstantsManager is Initializable, Ownable {
     /// memory and event bandwidth -- a measurement that does not exist above 200.
     uint256 public constant MAX_ACTIVE_VALIDATORS_CEILING = 200;
 
-    /// @dev CP-07's PROPOSED initial active-validator bound, AWAITING THE OWNER (design section 8
-    /// item 3). The measured ceiling, so that installing the parameter refuses nobody who may
-    /// register today: the bound starts where the qualification limit already is, and governance
-    /// moves it from there.
+    /// @dev CP-07's initial active-validator bound, CONFIRMED BY THE OWNER 2026-12-24 (design
+    /// section 8 item 3; owner decision 7). The measured ceiling, so that installing the parameter
+    /// refuses nobody who may register today: the bound starts where the qualification limit already
+    /// is, and governance moves it from there. The name keeps its PROPOSED_ prefix deliberately --
+    /// renaming a constant is not a comment-only edit, and this change is held to being one so that
+    /// `verify.js`'s byte-compare is the whole proof that nothing moved.
     uint256 private constant PROPOSED_MAX_ACTIVE_VALIDATORS = 200;
 
-    /// @dev CP-07's PROPOSED floor for the bound, AWAITING THE OWNER (design section 8 item 2).
+    /// @dev CP-07's floor for the bound, CONFIRMED BY THE OWNER 2026-12-24 (design section 8
+    /// item 2; owner decision 7).
     /// The genesis validator set is 4 (DECIDE-14), so a floor at or below 4 is indistinguishable from
     /// no floor, and one above the current active count would make the parameter unsettable from the
     /// moment it is installed. The floor exists so that one parameter operation cannot ossify the set
@@ -631,8 +644,8 @@ contract ConstantsManager is Initializable, Ownable {
         if (p == Param.TailEmissionRate) return (PERCENT / 4, (3 * PERCENT) / 2, 0);
         if (p == Param.MaxApy) return (5 * PERCENT, 30 * PERCENT, 0);
         // CP-07: a count, so the minimum step is one validator (20% of a small count rounds to 0 in
-        // integers, as for WithdrawalPeriodEpochs). The ceiling is the measured pin; the floor is
-        // PROPOSED and awaits the owner.
+        // integers, as for WithdrawalPeriodEpochs). The ceiling is the measured pin; the floor was
+        // CONFIRMED by the owner on 2026-12-24 (decision 7), unchanged at 4.
         if (p == Param.MaxActiveValidators) {
             return (PROPOSED_MIN_ACTIVE_VALIDATORS, MAX_ACTIVE_VALIDATORS_CEILING, 1);
         }
